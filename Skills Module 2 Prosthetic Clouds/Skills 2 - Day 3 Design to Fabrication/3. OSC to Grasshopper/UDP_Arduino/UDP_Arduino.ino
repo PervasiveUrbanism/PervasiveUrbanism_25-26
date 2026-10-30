@@ -1,58 +1,118 @@
-#include <WiFiS3.h>
-#include <WiFiUdp.h>
 
+#include <Arduino_LED_Matrix.h>
 
-#include "arduino_secrets.h"
-///////please enter your sensitive data in the Secret tab/arduino_secrets.h
-const char* ssid = SECRET_SSID;  // your network SSID (name)
-const char* pass = SECRET_PASS;  // your network password (use for WPA, or use as key for WEP)
+ArduinoLEDMatrix matrix;
 
+// 5x7 pixel font for R, C, 1, 5
+const uint8_t letters[4][7] = {
+  // R
+  {
+    0b11110,
+    0b10001,
+    0b10001,
+    0b11110,
+    0b10100,
+    0b10010,
+    0b10001
+  },
 
-// UDP settings
-const unsigned int localPort = 8000;         // Arduino listens here (not really needed, but OK)
-const IPAddress remoteIp(192, 168, 1, 196);  // receiver
-const unsigned int remotePort = 8050;        // receiver port
+  // C
+  {
+    0b01111,
+    0b10000,
+    0b10000,
+    0b10000,
+    0b10000,
+    0b10000,
+    0b01111
+  },
 
-WiFiUDP udp;
-float value = 0.0;  // smoothed random value
+  // 1
+  {
+    0b00100,
+    0b01100,
+    0b00100,
+    0b00100,
+    0b00100,
+    0b00100,
+    0b01110
+  },
+
+  // 5
+  {
+    0b11111,
+    0b10000,
+    0b10000,
+    0b11110,
+    0b00001,
+    0b00001,
+    0b11110
+  }
+};
+
+// LED matrix dimensions
+const int MATRIX_WIDTH = 12;
+const int MATRIX_HEIGHT = 8;
+
+// Text dimensions
+const int LETTER_WIDTH = 5;
+const int LETTER_SPACING = 1;
+const int LETTER_COUNT = 4;
+const int TEXT_WIDTH = LETTER_COUNT *
+                       (LETTER_WIDTH + LETTER_SPACING);
+
+// Frame buffer
+uint8_t frame[8][12] = {0};
+
+// Scrolling speed in milliseconds
+const int SCROLL_SPEED = 80;
 
 void setup() {
-  Serial.begin(9600);
-  while (!Serial) {}  // wait for Serial on native USB boards
-
-  // Check WiFi module
-  if (WiFi.status() == WL_NO_MODULE) {
-    Serial.println("No WiFi module found");
-    while (true) {}
-  }
-
-  // Connect to WiFi
-  Serial.print("Connecting to ");
-  Serial.println(ssid);
-  while (WiFi.begin(ssid, pass) != WL_CONNECTED) {
-    Serial.println("Trying again...");
-    delay(2000);
-  }
-
-  Serial.print("Connected. IP: ");
-  Serial.println(WiFi.localIP());
-
-  // Start UDP
-  udp.begin(localPort);
+  matrix.begin();
 }
 
 void loop() {
-  // Simple "noise": smoothed random value
-  float r = random(-100, 101) / 100.0;  // -1.00 to +1.00
-  value = 0.99 * value + 0.1 * r;       // smooth it a bit
 
-  // Show in Serial Monitor
-  Serial.println(value);
+  // Scroll from right to left
+  for (int offset = MATRIX_WIDTH;
+       offset > -TEXT_WIDTH;
+       offset--) {
 
-  // Send via UDP
-  udp.beginPacket(remoteIp, remotePort);
-  udp.print(value);  // send as text
-  udp.endPacket();
+    // Clear the matrix
+    for (int y = 0; y < MATRIX_HEIGHT; y++) {
+      for (int x = 0; x < MATRIX_WIDTH; x++) {
+        frame[y][x] = 0;
+      }
+    }
 
-  delay(50);  // send about 20 times per second
+    // Draw all four characters
+    for (int letter = 0; letter < LETTER_COUNT; letter++) {
+
+      for (int y = 0; y < 7; y++) {
+
+        for (int x = 0; x < LETTER_WIDTH; x++) {
+
+          // Position on the LED matrix
+          int screenX = offset +
+                        letter * (LETTER_WIDTH + LETTER_SPACING) +
+                        x;
+
+          // Only draw visible pixels
+          if (screenX >= 0 && screenX < MATRIX_WIDTH) {
+
+            bool pixel =
+              (letters[letter][y] >> (4 - x)) & 1;
+
+            frame[y][screenX] = pixel ? 1 : 0;
+          }
+        }
+      }
+    }
+
+    // Display the frame
+    matrix.renderBitmap(frame, 8, 12);
+
+    // Control animation speed
+    delay(SCROLL_SPEED);
+  }
 }
